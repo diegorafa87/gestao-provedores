@@ -181,7 +181,7 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
       }
     }
 
-    const arquivoAnterior = historicoCompleto.find(item => {
+    const arquivoDoMesAnterior = historicoCompleto.find(item => {
       const nomeArquivo = obterNomeArquivoHistorico(item);
       const info = extrairAnoMesDoNomeCSV(nomeArquivo);
       if (info) {
@@ -190,6 +190,7 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
       return String(item?.detalhes?.ano) === mesAnterior.ano &&
         String(item?.detalhes?.mes) === mesAnterior.mes;
     });
+    const arquivoAnterior = arquivoDoMesAnterior || historicoCompleto[0];
 
     if (!arquivoAnterior?.conteudo) {
       alert(`Não foi encontrado o arquivo SCM de ${mesAnterior.mes}/${mesAnterior.ano}.`);
