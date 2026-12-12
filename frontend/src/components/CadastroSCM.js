@@ -89,7 +89,20 @@ function normalizarCnpj(valor = '') {
   return String(valor || '').replace(/\D/g, '');
 }
 
+function removerBOM(valor = '') {
+  return String(valor || '').replace(/^\uFEFF/, '');
+}
 
+function obterMesAnterior() {
+  const hoje = new Date();
+  const data = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+  return { ano: String(data.getFullYear()), mes: String(data.getMonth() + 1) };
+}
+
+function obterMesAtual() {
+  const hoje = new Date();
+  return { ano: String(hoje.getFullYear()), mes: String(hoje.getMonth() + 1) };
+}
 
 // Função para gerar CSV com separador vírgula, CRLF e sem linha em branco final
 function toCSV(obj) {
@@ -146,6 +159,124 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
       setHistorico([]);
     }
   }, [cnpj]);
+
+  const handleRepetirMesAnterior = async () => {
+    const cnpjAtual = obterCnpjAtual();
+    if (!cnpjAtual) {
+      alert('Não foi possível identificar o CNPJ do cliente.');
+      return;
+    }
+
+    const mesAnterior = obterMesAnterior();
+    const mesAtual = obterMesAtual();
+    const cnpjLimpo = cnpjAtual.replace(/\D/g, '');
+
+    let historicoCompleto = historico;
+    if (!historicoCompleto.length) {
+      try {
+        const data = await getSCMHistoricoCSV();
+        historicoCompleto = deduplicarHistorico(data, cnpjLimpo);
+      } catch {
+        historicoCompleto = [];
+      }
+    }
+
+    const arquivoAnterior = historicoCompleto.find(item => {
+      const nomeArquivo = obterNomeArquivoHistorico(item);
+      const info = extrairAnoMesDoNomeCSV(nomeArquivo);
+      if (info) {
+        return String(info.ano) === mesAnterior.ano && String(info.mesNumero) === mesAnterior.mes;
+      }
+      return String(item?.detalhes?.ano) === mesAnterior.ano &&
+        String(item?.detalhes?.mes) === mesAnterior.mes;
+    });
+
+    if (!arquivoAnterior?.conteudo) {
+      alert(`Não foi encontrado o arquivo SCM de ${mesAnterior.mes}/${mesAnterior.ano}.`);
+      return;
+    }
+
+    const nomeAtual = obterNomeArquivoHistorico(arquivoAnterior).replace(
+      /_\d{4}_\d{1,2}\.csv$/i,
+      `_${mesAtual.ano}_${mesAtual.mes}.csv`
+    );
+    const arquivoAtualJaExiste = historicoCompleto.some(item =>
+      obterNomeArquivoHistorico(item).toLowerCase() === nomeAtual.toLowerCase()
+    );
+    if (arquivoAtualJaExiste) {
+      alert(`O arquivo do mês atual (${mesAtual.mes}/${mesAtual.ano}) já foi gerado.`);
+      return;
+    }
+
+    const texto = removerBOM(arquivoAnterior.conteudo).replace(/\r\n/g, '\n');
+    const linhasArquivo = texto.split('\n').filter(linha => linha.trim());
+    if (linhasArquivo.length < 2) {
+      alert('O arquivo do mês anterior não possui linhas válidas.');
+      return;
+    }
+
+    const cabecalho = linhasArquivo.shift().split(';').map(valor => valor.trim());
+    const novasLinhas = [];
+
+    linhasArquivo.forEach(linha => {
+      const valores = linha.split(';');
+      const obj = {};
+      cabecalho.forEach((campo, idx) => {
+        obj[campo] = valores[idx] ?? '';
+      });
+
+      ordemCSV.forEach(campo => {
+        if (obj[campo] === undefined) obj[campo] = '';
+      });
+
+      obj.CNPJ = cnpjLimpo.padStart(14, '0');
+      obj.ANO = mesAtual.ano;
+      obj.MES = mesAtual.mes;
+      novasLinhas.push(obj);
+    });
+
+    const header = ordemCSV.join(';');
+    const rows = novasLinhas.map(linha => ordemCSV.map(campo => linha[campo] || '').join(';'));
+    const csvContent = [header, ...rows].join('\r\n');
+
+    let nomeRazao = razaoSocial;
+    if (!nomeRazao) {
+      try {
+        const salvo = localStorage.getItem('clienteSelecionado');
+        if (salvo) nomeRazao = JSON.parse(salvo)?.razaoSocial;
+      } catch {}
+    }
+    nomeRazao = (nomeRazao || '').replace(/[^a-zA-Z0-9]/g, '_') || 'CLIENTE';
+    const nomeArquivoFinal = `SCM_${nomeRazao}_${mesAtual.ano}_${mesAtual.mes}.csv`;
+
+    setLinhas(novasLinhas);
+    setForm({ ANO: mesAtual.ano, MES: mesAtual.mes });
+    setCsv(csvContent);
+
+    const novaEntrada = {
+      nome: nomeArquivoFinal,
+      conteudo: csvContent,
+      data: new Date().toLocaleString(),
+      usuario: cnpjAtual,
+      detalhes: {
+        nomeArquivo: nomeArquivoFinal,
+        ano: mesAtual.ano,
+        mes: mesAtual.mes,
+        razaoSocial: nomeRazao
+      },
+      acao: 'GERAR_CSV_SCM'
+    };
+
+    setHistorico(prev => deduplicarHistorico([novaEntrada, ...prev], cnpjLimpo));
+    try {
+      await addSCMHistoricoCSV(novaEntrada);
+      await recarregarHistorico();
+      alert(`Arquivo repetido para ${mesAtual.mes}/${mesAtual.ano}.`);
+    } catch {
+      await recarregarHistorico();
+      alert('O arquivo foi criado na tela, mas não foi possível salvar no histórico.');
+    }
+  };
 
   // Busca histórico global do backend ao montar
   useEffect(() => {
@@ -390,6 +521,24 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
     <>
       <div style={{maxWidth:500,margin:'2rem auto',background:'#fff',padding:24,borderRadius:12,boxShadow:'0 2px 8px #0001'}}>
         <h2>Cadastro SCM</h2>
+        <div style={{marginBottom:16}}>
+          <button
+            type="button"
+            onClick={handleRepetirMesAnterior}
+            style={{
+              width: '100%',
+              background: '#1976d2',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 6,
+              padding: '0.7rem 1rem',
+              fontWeight: 'bold',
+              cursor: 'pointer'
+            }}
+          >
+            Repetir arquivo do mês anterior
+          </button>
+        </div>
         <div style={{marginBottom:16}}>
           <label style={{fontWeight:600,marginRight:8}}>Importar e Corrigir Arquivo SCM:</label>
           <input type="file" accept=".csv,text/csv" onChange={importarCorrigirArquivo} />
