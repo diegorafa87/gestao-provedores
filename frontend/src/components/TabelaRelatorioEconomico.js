@@ -3,13 +3,13 @@ import API_URL from '../services/api';
 import React, { useState, useEffect } from 'react';
 
 const campos = [
-  { name: 'CN', label: 'CN' },
-  { name: 'DadoInformado', label: 'Dado Informado' },
-  { name: 'Servico', label: 'Serviço' },
-  { name: 'UF', label: 'UF' },
-  { name: 'Valores', label: 'Valores' },
   { name: 'CNPJ', label: 'CNPJ' },
-  { name: 'DATA', label: 'DATA' },
+  { name: 'DADO_INFORMADO', label: 'Dado Informado' },
+  { name: 'SERVICO', label: 'Serviço' },
+  { name: 'UNIDADE_DA_FEDERACAO_UF', label: 'UF' },
+  { name: 'VALORES', label: 'Valores' },
+  { name: 'DATA', label: 'DADOS' },
+  { name: 'JUSTIFICATIVA', label: 'Justificativa' },
 ];
 
 const opcoesDadoInformado = [
@@ -18,10 +18,32 @@ const opcoesDadoInformado = [
   'Tráfego_Dados_Total_MB',
 ];
 
-const opcoesServico = ['SCM', 'SeAC', 'OUTROS'];
+const opcoesServico = ['SCM', 'SVA'];
 const opcoesUF = [
-  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'
+  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO','BR'
 ];
+
+const camposCSV = [
+  'CNPJ',
+  'DADO_INFORMADO',
+  'SERVICO',
+  'UNIDADE_DA_FEDERACAO_UF',
+  'VALORES',
+  'DATA',
+  'JUSTIFICATIVA',
+];
+
+function criarLinha(cnpj, dadoInformado = '', data = '') {
+  return {
+    CNPJ: cnpj || '',
+    DADO_INFORMADO: dadoInformado,
+    SERVICO: 'SCM',
+    UNIDADE_DA_FEDERACAO_UF: '',
+    VALORES: '',
+    DATA: data,
+    JUSTIFICATIVA: '',
+  };
+}
 
 function normalizarConteudoCSV(conteudo = '') {
   let texto = String(conteudo).replace(/^\s+/, '');
@@ -80,24 +102,24 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
   }, [historicoKey]);
 
   const [linhas, setLinhas] = useState([
-    { CN: '0', DadoInformado: 'Receita_Operacional_Líquida_ROL', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[0] : (dataPadrao || '') },
-    { CN: '0', DadoInformado: 'Capital_Expenditure_CAPEX', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[1] : (dataPadrao || '') },
-    { CN: '0', DadoInformado: 'Tráfego_Dados_Total_MB', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[2] : (dataPadrao || '') },
-    { CN: '0', DadoInformado: 'Receita_Operacional_Líquida_ROL', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[3] : (dataPadrao || '') },
-    { CN: '0', DadoInformado: 'Capital_Expenditure_CAPEX', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[4] : (dataPadrao || '') },
-    { CN: '0', DadoInformado: 'Tráfego_Dados_Total_MB', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[5] : (dataPadrao || '') },
+    criarLinha(cnpjCliente, 'Receita_Operacional_Líquida_ROL', datasPadrao ? datasPadrao[0] : (dataPadrao || '')),
+    criarLinha(cnpjCliente, 'Capital_Expenditure_CAPEX', datasPadrao ? datasPadrao[1] : (dataPadrao || '')),
+    criarLinha(cnpjCliente, 'Tráfego_Dados_Total_MB', datasPadrao ? datasPadrao[2] : (dataPadrao || '')),
+    criarLinha(cnpjCliente, 'Receita_Operacional_Líquida_ROL', datasPadrao ? datasPadrao[3] : (dataPadrao || '')),
+    criarLinha(cnpjCliente, 'Capital_Expenditure_CAPEX', datasPadrao ? datasPadrao[4] : (dataPadrao || '')),
+    criarLinha(cnpjCliente, 'Tráfego_Dados_Total_MB', datasPadrao ? datasPadrao[5] : (dataPadrao || '')),
   ]);
 
   const [linhasSalvas, setLinhasSalvas] = useState([]);
   const handleSalvarLinhas = () => {
     setLinhasSalvas([...linhasSalvas, ...linhas]);
     setLinhas([
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[0] : (dataPadrao || '') },
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[1] : (dataPadrao || '') },
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[2] : (dataPadrao || '') },
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[3] : (dataPadrao || '') },
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[4] : (dataPadrao || '') },
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: datasPadrao ? datasPadrao[5] : (dataPadrao || '') },
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[0] : (dataPadrao || '')),
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[1] : (dataPadrao || '')),
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[2] : (dataPadrao || '')),
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[3] : (dataPadrao || '')),
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[4] : (dataPadrao || '')),
+      criarLinha(cnpjCliente, '', datasPadrao ? datasPadrao[5] : (dataPadrao || '')),
     ]);
   };
 
@@ -124,17 +146,13 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
   };
 
   const handleCSV = () => {
-    // Cabeçalho e ordem conforme exemplo fornecido
-    const header = 'CN;DADO_INFORMADO;SERVICO;UNIDADE_DA_FEDERACAO_UF;VALORES;CNPJ;DATA';
-    const rows = linhasSalvas.map(linha => [
-      linha.CN || '',
-      linha.DadoInformado || '',
-      linha.Servico || '',
-      linha.UF || '',
-      linha.Valores || '',
-      linha.CNPJ || '',
-      linha.DATA || ''
-    ].join(';'));
+    const header = camposCSV.join(';');
+    const rows = linhasSalvas.map(linha => camposCSV
+      .map(campo => {
+        const valor = String(linha[campo] || '');
+        return /[;"\r\n]/.test(valor) ? `"${valor.replace(/"/g, '""')}"` : valor;
+      })
+      .join(';'));
     // Usa CRLF como quebra de linha e garante CRLF ao final
     const csv = normalizarConteudoCSV([header, ...rows].join('\r\n'));
     // Monta nome do arquivo conforme padrão solicitado
@@ -169,7 +187,7 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
   const handleAdicionarLinha = () => {
     setLinhas(linhas => ([
       ...linhas,
-      { CN: '0', DadoInformado: '', Servico: 'SCM', UF: '', Valores: '', CNPJ: cnpjCliente || '', DATA: '' }
+      criarLinha(cnpjCliente)
     ]));
   };
 
@@ -177,64 +195,57 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
     <div style={{background:'#fff',padding:24,borderRadius:12,boxShadow:'0 2px 8px #0001',maxWidth:1200,margin:'2rem auto'}}>
       <h2>Formulário</h2>
       <table style={{width:'100%',marginBottom:16,tableLayout:'fixed'}}>
-        <colgroup><col style={{width:'32px', minWidth:'32px'}} /><col style={{width:'8px'}} /><col style={{width:'80px', minWidth:'70px'}} /><col style={{width:'50px', minWidth:'40px'}} /><col style={{width:'36px', minWidth:'30px'}} /><col style={{width:'38px', minWidth:'32px'}} /><col style={{width:'8px'}} /><col style={{width:'70px', minWidth:'60px'}} /><col style={{width:'8px'}} /><col style={{width:'60px', minWidth:'45px'}} /></colgroup>
         <thead>
           <tr>
-            <th style={{textAlign:'center',fontWeight:600}}>CN</th>
-            <th style={{width:'8px'}}></th>
+            <th style={{textAlign:'center',fontWeight:600}}>CNPJ</th>
             <th style={{textAlign:'center',fontWeight:600}}>Dado Informado</th>
             <th style={{textAlign:'center',fontWeight:600}}>Serviço</th>
             <th style={{textAlign:'center',fontWeight:600}}>UF</th>
             <th style={{textAlign:'center',fontWeight:600}}>Valores</th>
-            <th style={{width:'8px'}}></th>
-            <th style={{textAlign:'center',fontWeight:600}}>CNPJ</th>
-            <th style={{width:'8px'}}></th>
-            <th style={{textAlign:'center',fontWeight:600}}>DATA</th>
+            <th style={{textAlign:'center',fontWeight:600}}>DADOS</th>
+            <th style={{textAlign:'center',fontWeight:600}}>Justificativa</th>
           </tr>
         </thead>
         <tbody>
           {linhas.map((linha, idx) => (
             <tr key={idx}>
-              <td style={{textAlign:'center'}}><input value={linha.CN} onChange={e => handleChange(idx, 'CN', e.target.value)} style={{width:'100%',textAlign:'center'}} /></td>
-              <td></td>
+              <td style={{textAlign:'center'}}><input value={linha.CNPJ} onChange={e => handleChange(idx, 'CNPJ', e.target.value)} placeholder={cnpjCliente || ''} style={{width:'100%',textAlign:'center'}} /></td>
               <td>
-                <select value={linha.DadoInformado} onChange={e => handleChange(idx, 'DadoInformado', e.target.value)} style={{width:'100%'}}>
+                <select value={linha.DADO_INFORMADO} onChange={e => handleChange(idx, 'DADO_INFORMADO', e.target.value)} style={{width:'100%'}}>
                   <option value="">Selecione</option>
                   {opcoesDadoInformado.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                 </select>
               </td>
               <td>
-                <select value={linha.Servico} onChange={e => handleChange(idx, 'Servico', e.target.value)} style={{width:'100%'}}>
+                <select value={linha.SERVICO} onChange={e => handleChange(idx, 'SERVICO', e.target.value)} style={{width:'100%'}}>
                   {opcoesServico.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                 </select>
               </td>
               <td style={{textAlign:'center'}}>
-                <select value={linha.UF} onChange={e => handleChange(idx, 'UF', e.target.value)} style={{width:'100%',textAlign:'center'}}>
+                <select value={linha.UNIDADE_DA_FEDERACAO_UF} onChange={e => handleChange(idx, 'UNIDADE_DA_FEDERACAO_UF', e.target.value)} style={{width:'100%',textAlign:'center'}}>
                   <option value="">Selecione</option>
                   {opcoesUF.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                 </select>
               </td>
               <td style={{textAlign:'center'}}>
                 <input
-                  value={linha.Valores}
+                  value={linha.VALORES}
                   onChange={e => {
                     let valor = e.target.value.replace(/[^0-9]/g, '');
                     if (!valor) valor = '0';
                     valor = (parseInt(valor, 10) / 100).toFixed(2).replace('.', ',');
-                    handleChange(idx, 'Valores', valor);
+                    handleChange(idx, 'VALORES', valor);
                   }}
                   placeholder="0,00"
-                  style={{background: linha.Valores ? undefined : '#f5f5f5', width:'100%',textAlign:'center'}}
+                  style={{background: linha.VALORES ? undefined : '#f5f5f5', width:'100%',textAlign:'center'}}
                   inputMode="numeric"
                 />
               </td>
-              <td></td>
-              <td style={{textAlign:'center'}}>
-                <input value={linha.CNPJ} onChange={e => handleChange(idx, 'CNPJ', e.target.value)} placeholder={cnpjCliente || ''} style={{width:'100%',textAlign:'center'}} />
-              </td>
-              <td></td>
               <td style={{textAlign:'center'}}>
                 <input value={linha.DATA} onChange={e => handleChange(idx, 'DATA', e.target.value)} style={{width:'100%',textAlign:'center'}} />
+              </td>
+              <td style={{textAlign:'center'}}>
+                <input value={linha.JUSTIFICATIVA} onChange={e => handleChange(idx, 'JUSTIFICATIVA', e.target.value)} style={{width:'100%',textAlign:'center'}} />
               </td>
             </tr>
           ))}
