@@ -23,6 +23,12 @@ const opcoesUF = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO','BR'
 ];
 
+const indicadoresRelatorio = {
+  receita: 'Receita_Operacional_Líquida_ROL',
+  capex: 'Capital_Expenditure_CAPEX',
+  trafego: 'Tráfego_Dados_Total_MB',
+};
+
 const camposCSV = [
   'CNPJ',
   'DADO_INFORMADO',
@@ -76,6 +82,84 @@ function analisarCSV(conteudo) {
   }
 
   return linhas;
+}
+
+function completarDadosRelatorio(linhas, datas) {
+  const linhasCompletas = linhas.map(linha => ({ ...linha }));
+  const ufsEstados = opcoesUF.filter(uf => uf !== 'BR');
+  const { receita, capex, trafego } = indicadoresRelatorio;
+  let capexCorrigido = 0;
+  let linhasAdicionadas = 0;
+  let valoresCompletados = 0;
+
+  linhasCompletas.forEach(linha => {
+    if (linha.DADO_INFORMADO === capex && linha.UNIDADE_DA_FEDERACAO_UF !== 'BR') {
+      linha.UNIDADE_DA_FEDERACAO_UF = 'BR';
+      capexCorrigido += 1;
+    }
+    if (
+      ['SCM', 'SVA', 'OUTROS'].includes(linha.SERVICO) &&
+      [receita, capex, trafego].includes(linha.DADO_INFORMADO) &&
+      datas.includes(linha.DATA) &&
+      !String(linha.VALORES || '').trim()
+    ) {
+      linha.VALORES = '0,00';
+      valoresCompletados += 1;
+    }
+  });
+
+  const ufPorServico = {};
+  linhasCompletas.forEach(linha => {
+    if (linha.SERVICO && linha.UNIDADE_DA_FEDERACAO_UF && linha.UNIDADE_DA_FEDERACAO_UF !== 'BR') {
+      ufPorServico[linha.SERVICO] = ufPorServico[linha.SERVICO] || linha.UNIDADE_DA_FEDERACAO_UF;
+    }
+  });
+
+  const temLinha = (servico, dado, data, uf) => linhasCompletas.some(linha =>
+    linha.SERVICO === servico &&
+    linha.DADO_INFORMADO === dado &&
+    linha.DATA === data &&
+    (uf === undefined || linha.UNIDADE_DA_FEDERACAO_UF === uf)
+  );
+
+  const adicionarLinha = (servico, dado, uf, data) => {
+    const linhaServico = linhasCompletas.find(linha => linha.SERVICO === servico);
+    linhasCompletas.push({
+      CNPJ: linhaServico?.CNPJ || linhasCompletas[0]?.CNPJ || '',
+      DADO_INFORMADO: dado,
+      SERVICO: servico,
+      UNIDADE_DA_FEDERACAO_UF: uf,
+      VALORES: '0,00',
+      DATA: data,
+      JUSTIFICATIVA: '',
+    });
+    linhasAdicionadas += 1;
+  };
+
+  datas.forEach(data => {
+    [receita, trafego].forEach(dado => {
+      ufsEstados.forEach(uf => {
+        if (!temLinha('SCM', dado, data, uf)) {
+          adicionarLinha('SCM', dado, uf, data);
+        }
+      });
+    });
+
+    if (!temLinha('SCM', capex, data, 'BR')) {
+      adicionarLinha('SCM', capex, 'BR', data);
+    }
+
+    ['SVA', 'OUTROS'].forEach(servico => {
+      [receita, capex, trafego].forEach(dado => {
+        if (!temLinha(servico, dado, data)) {
+          const uf = dado === capex ? 'BR' : (ufPorServico[servico] || 'BR');
+          adicionarLinha(servico, dado, uf, data);
+        }
+      });
+    });
+  });
+
+  return { linhas: linhasCompletas, capexCorrigido, linhasAdicionadas, valoresCompletados };
 }
 
 function criarLinha(cnpj, dadoInformado = '', data = '') {
@@ -272,8 +356,38 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
           return;
         }
 
-        setLinhasSalvas(linhasImportadas);
-        window.alert(`Arquivo carregado com ${linhasImportadas.length} linha(s). Clique em "Gerar CSV" para criar o arquivo.`);
+        const datasDoRelatorio = [...new Set(
+          (datasPadrao || []).filter(Boolean).length > 0
+            ? datasPadrao.filter(Boolean)
+            : linhasImportadas.map(linha => linha.DATA).filter(Boolean)
+        )];
+        if (datasDoRelatorio.length !== 2) {
+          window.alert('Não foi possível identificar as duas datas trimestrais do relatório.');
+          return;
+        }
+
+        const resultado = completarDadosRelatorio(linhasImportadas, datasDoRelatorio);
+        const precisaConfirmar = resultado.capexCorrigido > 0 ||
+          resultado.linhasAdicionadas > 0 ||
+          resultado.valoresCompletados > 0;
+        if (precisaConfirmar) {
+          const confirmou = window.confirm(
+            `Foram encontrados ${resultado.capexCorrigido} registro(s) CAPEX com UF diferente de BR e ${resultado.linhasAdicionadas} combinação(ões) faltante(s). ` +
+            `${resultado.valoresCompletados} linha(s) sem valor. Se confirmar, CAPEX será ajustado para BR, as linhas ausentes serão criadas e valores em branco serão preenchidos com 0,00. ` +
+            'Confirme somente se essas ausências significam que não houve operação.'
+          );
+          if (!confirmou) {
+            window.alert('Arquivo não importado. Nenhuma correção foi aplicada.');
+            return;
+          }
+        }
+
+        setLinhasSalvas(resultado.linhas);
+        window.alert(
+          `Arquivo carregado com ${resultado.linhas.length} linha(s). ` +
+          `CAPEX ajustados: ${resultado.capexCorrigido}; linhas adicionadas: ${resultado.linhasAdicionadas}; valores preenchidos: ${resultado.valoresCompletados}. ` +
+          'Clique em "Gerar CSV" para criar o arquivo.'
+        );
       } catch (erro) {
         const mensagem = erro instanceof Error ? erro.message : 'Formato CSV inválido.';
         window.alert(`Não foi possível importar o arquivo: ${mensagem}`);
