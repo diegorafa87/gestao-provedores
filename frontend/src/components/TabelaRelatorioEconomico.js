@@ -33,6 +33,51 @@ const camposCSV = [
   'JUSTIFICATIVA',
 ];
 
+function analisarCSV(conteudo) {
+  const linhas = [];
+  let linha = [];
+  let valor = '';
+  let entreAspas = false;
+
+  for (let i = 0; i < conteudo.length; i += 1) {
+    const caractere = conteudo[i];
+
+    if (entreAspas) {
+      if (caractere === '"' && conteudo[i + 1] === '"') {
+        valor += '"';
+        i += 1;
+      } else if (caractere === '"') {
+        entreAspas = false;
+      } else {
+        valor += caractere;
+      }
+    } else if (caractere === '"' && valor === '') {
+      entreAspas = true;
+    } else if (caractere === ';') {
+      linha.push(valor);
+      valor = '';
+    } else if (caractere === '\r' || caractere === '\n') {
+      linha.push(valor);
+      linhas.push(linha);
+      linha = [];
+      valor = '';
+      if (caractere === '\r' && conteudo[i + 1] === '\n') i += 1;
+    } else {
+      valor += caractere;
+    }
+  }
+
+  if (entreAspas) {
+    throw new Error('O arquivo contém um campo entre aspas que não foi fechado.');
+  }
+  if (valor !== '' || linha.length > 0) {
+    linha.push(valor);
+    linhas.push(linha);
+  }
+
+  return linhas;
+}
+
 function criarLinha(cnpj, dadoInformado = '', data = '') {
   return {
     CNPJ: cnpj || '',
@@ -184,6 +229,59 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
     // Não limpa linhasSalvas após gerar CSV
   };
 
+  const handleImportarArquivo = (e) => {
+    const input = e.target;
+    const arquivo = input.files && input.files[0];
+    input.value = '';
+    if (!arquivo) return;
+
+    const reader = new FileReader();
+    reader.onerror = () => {
+      window.alert('Não foi possível ler o arquivo selecionado.');
+    };
+    reader.onload = (evento) => {
+      try {
+        const conteudo = String(evento.target.result || '').replace(/^\uFEFF/, '');
+        const registros = analisarCSV(conteudo);
+        if (registros.length < 2) {
+          window.alert('O arquivo não contém linhas para importar.');
+          return;
+        }
+
+        const cabecalho = registros[0].map(campo => campo.trim().toUpperCase());
+        const indices = camposCSV.map(campo => cabecalho.indexOf(campo));
+        const camposAusentes = camposCSV.filter((_, idx) => indices[idx] === -1);
+        if (camposAusentes.length > 0) {
+          window.alert(`Cabeçalho inválido. Campos ausentes: ${camposAusentes.join(', ')}`);
+          return;
+        }
+
+        const linhasImportadas = registros.slice(1)
+          .map(valores => camposCSV.reduce((linha, campo, idx) => {
+            linha[campo] = String(valores[indices[idx]] || '').trim();
+            return linha;
+          }, {}))
+          .filter(linha => camposCSV.some(campo => linha[campo] !== ''))
+          .map(linha => ({
+            ...linha,
+            CNPJ: linha.CNPJ || cnpjCliente || '',
+          }));
+
+        if (linhasImportadas.length === 0) {
+          window.alert('O arquivo não contém linhas preenchidas para importar.');
+          return;
+        }
+
+        setLinhasSalvas(linhasImportadas);
+        window.alert(`Arquivo carregado com ${linhasImportadas.length} linha(s). Clique em "Gerar CSV" para criar o arquivo.`);
+      } catch (erro) {
+        const mensagem = erro instanceof Error ? erro.message : 'Formato CSV inválido.';
+        window.alert(`Não foi possível importar o arquivo: ${mensagem}`);
+      }
+    };
+    reader.readAsText(arquivo, 'UTF-8');
+  };
+
   const handleAdicionarLinha = () => {
     setLinhas(linhas => ([
       ...linhas,
@@ -194,6 +292,17 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
   return (
     <div style={{background:'#fff',padding:24,borderRadius:12,boxShadow:'0 2px 8px #0001',maxWidth:1200,margin:'2rem auto'}}>
       <h2>Formulário</h2>
+      <div style={{marginBottom:16}}>
+        <label style={{fontWeight:600,marginRight:8}} htmlFor="arquivo-relatorio-economico">
+          Carregar arquivo CSV pronto:
+        </label>
+        <input
+          id="arquivo-relatorio-economico"
+          type="file"
+          accept=".csv,text/csv"
+          onChange={handleImportarArquivo}
+        />
+      </div>
       <table style={{width:'100%',marginBottom:16,tableLayout:'fixed'}}>
         <thead>
           <tr>
@@ -303,33 +412,6 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
       >
         Salvar Linhas
       </button>
-      <button
-        onClick={handleCSV}
-        style={{
-          background: 'linear-gradient(90deg, #d32f2f 0%, #ff5252 100%)',
-          color: '#fff',
-          border: 'none',
-          borderRadius: 6,
-          padding: '0.45rem 1.2rem',
-          fontWeight: 600,
-          fontSize: 15,
-          cursor: 'pointer',
-          marginRight: 10,
-          boxShadow: '0 1px 4px #d32f2f33',
-          transition: 'transform 0.15s, box-shadow 0.15s',
-        }}
-        onMouseOver={e => {
-          e.currentTarget.style.transform = 'scale(1.05)';
-          e.currentTarget.style.boxShadow = '0 4px 16px #d32f2f44';
-        }}
-        onMouseOut={e => {
-          e.currentTarget.style.transform = 'scale(1)';
-          e.currentTarget.style.boxShadow = '0 1px 4px #d32f2f33';
-        }}
-      >
-        Gerar CSV
-      </button>
-
       {linhasSalvas.length > 0 && (
         <div style={{marginTop:32}}>
           <h3>Linhas Salvas</h3>
@@ -349,6 +431,26 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
           </table>
         </div>
         )}
+
+        <button
+          onClick={handleCSV}
+          disabled={linhasSalvas.length === 0}
+          style={{
+            background: 'linear-gradient(90deg, #d32f2f 0%, #ff5252 100%)',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 6,
+            padding: '0.45rem 1.2rem',
+            fontWeight: 600,
+            fontSize: 15,
+            cursor: linhasSalvas.length === 0 ? 'not-allowed' : 'pointer',
+            opacity: linhasSalvas.length === 0 ? 0.6 : 1,
+            marginTop: 16,
+            boxShadow: '0 1px 4px #d32f2f33',
+          }}
+        >
+          Gerar CSV
+        </button>
 
         {/* Histórico de exportações CSV */}
         <div style={{marginTop:32}}>
