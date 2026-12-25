@@ -40,8 +40,8 @@ const campos = [
   { name: 'TIPO_TECNOLOGIA', label: 'Tipo Tecnologia', required: true, type: 'select', options: [
     'ETHERNET', 'FTTH', 'Wi-Fi'
   ] },
-  { name: 'VELOCIDADE', label: 'Velocidade', required: true },
-  { name: 'ACESSOS', label: 'Acessos', required: true },
+  { name: 'VELOCIDADE', label: 'Velocidade', required: true, inputMode: 'numeric' },
+  { name: 'ACESSOS', label: 'Acessos', required: true, inputMode: 'numeric' },
 ];
 
 // Ordem dos campos para o CSV, igual ao modelo
@@ -306,7 +306,11 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
   }, []);
 
   const handleChange = e => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    const valor = ['VELOCIDADE', 'ACESSOS'].includes(name)
+      ? value.replace(/\D/g, '')
+      : value;
+    setForm({ ...form, [name]: valor });
   };
 
   const handleSalvarLinha = e => {
@@ -551,6 +555,8 @@ const CadastroSCM = ({ cnpj, razaoSocial }) => {
                   name={campo.name}
                   value={form[campo.name] || ''}
                   onChange={handleChange}
+                  inputMode={campo.inputMode}
+                  pattern={campo.inputMode === 'numeric' ? '[0-9]*' : undefined}
                   required={campo.required}
                   placeholder={form.ESTADO ? "Digite ou selecione o município" : "Escolha o estado primeiro"}
                   style={{padding:8,borderRadius:4,border:'1px solid #ccc'}}
