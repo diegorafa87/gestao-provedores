@@ -84,19 +84,64 @@ function analisarCSV(conteudo) {
   return linhas;
 }
 
-function completarDadosRelatorio(linhas, datas) {
-  const linhasCompletas = linhas.map(linha => ({ ...linha }));
+function converterValorParaCentavos(valor) {
+  const texto = String(valor || '').trim();
+  if (!texto) return 0;
+
+  const normalizado = texto.includes(',')
+    ? texto.replace(/\./g, '').replace(',', '.')
+    : texto;
+  if (!/^-?\d+(?:\.\d+)?$/.test(normalizado)) {
+    throw new Error(`Valor de CAPEX inválido: "${texto}".`);
+  }
+
+  return Math.round(Number(normalizado) * 100);
+}
+
+export function completarDadosRelatorio(linhas, datas) {
   const ufsEstados = opcoesUF.filter(uf => uf !== 'BR');
   const { receita, capex, trafego } = indicadoresRelatorio;
   let capexCorrigido = 0;
+  let capexConsolidados = 0;
   let linhasAdicionadas = 0;
   let valoresCompletados = 0;
 
-  linhasCompletas.forEach(linha => {
-    if (linha.DADO_INFORMADO === capex && linha.UNIDADE_DA_FEDERACAO_UF !== 'BR') {
-      linha.UNIDADE_DA_FEDERACAO_UF = 'BR';
-      capexCorrigido += 1;
+  if (linhas.some(linha => linha.SERVICO === 'OUTROS' && linha.DADO_INFORMADO === trafego)) {
+    throw new Error('O serviço OUTROS não permite o indicador Tráfego_Dados_Total_MB.');
+  }
+
+  const linhasSemCapex = [];
+  const gruposCapex = new Map();
+  linhas.forEach(linha => {
+    if (linha.DADO_INFORMADO !== capex || !['SCM', 'SVA', 'OUTROS'].includes(linha.SERVICO)) {
+      linhasSemCapex.push({ ...linha });
+      return;
     }
+
+    const chave = JSON.stringify([linha.CNPJ, linha.SERVICO, linha.DATA]);
+    const grupo = gruposCapex.get(chave) || [];
+    grupo.push(linha);
+    gruposCapex.set(chave, grupo);
+  });
+
+  gruposCapex.forEach(grupo => {
+    const valorEmCentavos = grupo.reduce(
+      (total, linha) => total + converterValorParaCentavos(linha.VALORES),
+      0
+    );
+    const justificativas = [...new Set(grupo.map(linha => String(linha.JUSTIFICATIVA || '').trim()).filter(Boolean))];
+    capexCorrigido += grupo.filter(linha => linha.UNIDADE_DA_FEDERACAO_UF !== 'BR').length;
+    capexConsolidados += Math.max(0, grupo.length - 1);
+    linhasSemCapex.push({
+      ...grupo[0],
+      UNIDADE_DA_FEDERACAO_UF: 'BR',
+      VALORES: (valorEmCentavos / 100).toFixed(2).replace('.', ','),
+      JUSTIFICATIVA: justificativas.join(' | '),
+    });
+  });
+
+  const linhasCompletas = linhasSemCapex;
+  linhasCompletas.forEach(linha => {
     if (
       ['SCM', 'SVA', 'OUTROS'].includes(linha.SERVICO) &&
       [receita, capex, trafego].includes(linha.DADO_INFORMADO) &&
@@ -105,13 +150,6 @@ function completarDadosRelatorio(linhas, datas) {
     ) {
       linha.VALORES = '0,00';
       valoresCompletados += 1;
-    }
-  });
-
-  const ufPorServico = {};
-  linhasCompletas.forEach(linha => {
-    if (linha.SERVICO && linha.UNIDADE_DA_FEDERACAO_UF && linha.UNIDADE_DA_FEDERACAO_UF !== 'BR') {
-      ufPorServico[linha.SERVICO] = ufPorServico[linha.SERVICO] || linha.UNIDADE_DA_FEDERACAO_UF;
     }
   });
 
@@ -137,29 +175,28 @@ function completarDadosRelatorio(linhas, datas) {
   };
 
   datas.forEach(data => {
-    [receita, trafego].forEach(dado => {
-      ufsEstados.forEach(uf => {
-        if (!temLinha('SCM', dado, data, uf)) {
-          adicionarLinha('SCM', dado, uf, data);
-        }
+    [
+      { servico: 'SCM', dados: [receita, trafego] },
+      { servico: 'SVA', dados: [receita, trafego] },
+      { servico: 'OUTROS', dados: [receita] },
+    ].forEach(({ servico, dados }) => {
+      dados.forEach(dado => {
+        ufsEstados.forEach(uf => {
+          if (!temLinha(servico, dado, data, uf)) {
+            adicionarLinha(servico, dado, uf, data);
+          }
+        });
       });
     });
 
-    if (!temLinha('SCM', capex, data, 'BR')) {
-      adicionarLinha('SCM', capex, 'BR', data);
-    }
-
-    ['SVA', 'OUTROS'].forEach(servico => {
-      [receita, capex, trafego].forEach(dado => {
-        if (!temLinha(servico, dado, data)) {
-          const uf = dado === capex ? 'BR' : (ufPorServico[servico] || 'BR');
-          adicionarLinha(servico, dado, uf, data);
-        }
-      });
+    ['SCM', 'SVA', 'OUTROS'].forEach(servico => {
+      if (!temLinha(servico, capex, data, 'BR')) {
+        adicionarLinha(servico, capex, 'BR', data);
+      }
     });
   });
 
-  return { linhas: linhasCompletas, capexCorrigido, linhasAdicionadas, valoresCompletados };
+  return { linhas: linhasCompletas, capexCorrigido, capexConsolidados, linhasAdicionadas, valoresCompletados };
 }
 
 function criarLinha(cnpj, dadoInformado = '', data = '') {
@@ -372,8 +409,8 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
           resultado.valoresCompletados > 0;
         if (precisaConfirmar) {
           const confirmou = window.confirm(
-            `Foram encontrados ${resultado.capexCorrigido} registro(s) CAPEX com UF diferente de BR e ${resultado.linhasAdicionadas} combinação(ões) faltante(s). ` +
-            `${resultado.valoresCompletados} linha(s) sem valor. Se confirmar, CAPEX será ajustado para BR, as linhas ausentes serão criadas e valores em branco serão preenchidos com 0,00. ` +
+            `Foram encontrados ${resultado.capexCorrigido} registro(s) CAPEX com UF diferente de BR, ${resultado.capexConsolidados} registro(s) CAPEX a consolidar e ${resultado.linhasAdicionadas} combinação(ões) faltante(s). ` +
+            `${resultado.valoresCompletados} linha(s) sem valor. Se confirmar, CAPEX será somado por serviço e data em uma linha nacional (BR), as linhas ausentes serão criadas e valores em branco serão preenchidos com 0,00. ` +
             'Confirme somente se essas ausências significam que não houve operação.'
           );
           if (!confirmou) {
@@ -385,7 +422,7 @@ export default function TabelaRelatorioEconomico({ cnpjPadrao, dataPadrao, datas
         setLinhasSalvas(resultado.linhas);
         window.alert(
           `Arquivo carregado com ${resultado.linhas.length} linha(s). ` +
-          `CAPEX ajustados: ${resultado.capexCorrigido}; linhas adicionadas: ${resultado.linhasAdicionadas}; valores preenchidos: ${resultado.valoresCompletados}. ` +
+          `CAPEX ajustados: ${resultado.capexCorrigido}; CAPEX consolidados: ${resultado.capexConsolidados}; linhas adicionadas: ${resultado.linhasAdicionadas}; valores preenchidos: ${resultado.valoresCompletados}. ` +
           'Clique em "Gerar CSV" para criar o arquivo.'
         );
       } catch (erro) {
